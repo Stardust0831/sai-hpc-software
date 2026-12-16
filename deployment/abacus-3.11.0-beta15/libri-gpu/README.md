@@ -1,14 +1,14 @@
-# ABACUS beta15 with GPU exact exchange on SAI
+# In-place SAI ABACUS beta15 module upgrade
 
-This package installs alongside the existing version on 4V100, 16V100 and 8V100V0. It leaves the old module and default version unchanged. Keep the original module on DSPRHBM. A100 is outside this qualification.
+Keep `abacus/3.11.0-beta15-auto`. Use the new LibRI GPU build on 4V100, 16V100 and 8V100V0. Keep the original CPU prefix and dependencies on DSPRHBM. Retain the old binaries for rollback. A100 is outside this qualification.
 
 ## Usage
 
-After administrator installation, load the module in a matching Slurm allocation and launch abacus with the site mpirun.
+After the administrator switch, load the same module in a fresh Slurm job and launch abacus with the site mpirun.
 
 ```bash
 module use /opt/modules/modulefiles/apps
-module load abacus/3.11.0-beta15-libri-gpu-auto
+module load abacus/3.11.0-beta15-auto
 ```
 
 Use the following settings in an existing LCAO hybrid functional case.
@@ -19,11 +19,11 @@ device gpu
 device_exx gpu
 ```
 
-The upstream default is `device_exx cpu`. Setting only `device gpu` may leave LCAO exact exchange contractions on the CPU. The independent `device_xc gpu` setting selects GPU Libxc. The small cases check correctness and execution paths. They do not establish a speedup for larger systems.
+The upstream default is `device_exx cpu`. Setting only `device gpu` may leave exact exchange contractions on the CPU. The independent `device_xc gpu` setting selects GPU Libxc. These small cases check correctness and execution paths. They do not establish a speedup for larger systems.
 
-## Administrator installation
+## Administrator upgrade
 
-Check the SHA-256 of the handoff manifest, then run the commands below in order. Keep the full package, including images and qualification evidence. The installer places only runtime files and a separate module in system directories and refuses to overwrite different content.
+Use a job changeover window. Check the handoff manifest SHA-256 first. Retain the entire directory, including previous, images, evidence and manifests. The installer checks the four previous binaries and module, stages and verifies all files under three new GPU prefixes, then atomically replaces the same module. It stops on unrecognized content. Existing processes keep their loaded environments.
 
 ```bash
 cd /org/org-open-sai/proj-sai-hpc-software/tasks/abacus-beta15-libri-20261216/admin-v100-r1
@@ -33,13 +33,14 @@ bash install.sh --install
 bash install.sh --verify
 ```
 
-The new module is `abacus/3.11.0-beta15-libri-gpu-auto`. It uses the site's Libxc 7.2.1 CUDA build and the bundled LibDDLA. After installation, check the module and `abacus --info` on all three partitions and run an HSE case with the settings above.
+Check `ABACUS_ROOT` on all four partitions and run an HSE case with the settings above on the GPU partitions. The GPU prefix is `/opt/apps/abacus/abacus-release-v3.11.0-beta15-ge592db8e9651-rd8d7fe11ff7b-d024c69bee0af/<PARTITION>`. DSPRHBM uses `/opt/apps/abacus/abacus-release-v3.11.0-beta15-ge592db8e9651-r0c1edb01046c/DSPRHBM`.
 
-## Rollback
+## Administrator rollback
 
-Select the previous module for new jobs. Remove `device_exx gpu` from the input or change it to `device_exx cpu`.
+Restore the original module in a changeover window and keep both builds. Check the restored hash against `976e23971ffe126894cca8fbd8783ffbe1d35ddb74ad6a34981b8d82db50ed62`. For new jobs, load the module in a clean environment and remove `device_exx gpu` or change it to `device_exx cpu`.
 
 ```bash
-module unload abacus/3.11.0-beta15-libri-gpu-auto
-module load abacus/3.11.0-beta15-auto
+cd /org/org-open-sai/proj-sai-hpc-software/tasks/abacus-beta15-libri-20261216/admin-v100-r1
+bash install.sh --rollback
+sha256sum /opt/modules/modulefiles/apps/abacus/3.11.0-beta15-auto
 ```

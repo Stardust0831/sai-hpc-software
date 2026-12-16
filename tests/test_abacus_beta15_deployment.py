@@ -19,26 +19,44 @@ SPEC.loader.exec_module(deploy)
 
 
 class LibriGPUDeploymentTests(unittest.TestCase):
-    def test_ri_package_is_pinned_and_cannot_replace_the_original_module(self):
+    def test_ri_package_only_replaces_the_pinned_original_and_rolls_back(self):
         self.assertFalse(deploy.LIBRI_GPU)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copyfile(PACKAGE / 'install.py', root / 'install.py')
-            module = root / deploy.RI_MODULE.name
+            module = root / deploy.MODULE.name
+            (root / 'previous').mkdir()
+            shutil.copyfile(PACKAGE / module.name, root / 'previous' / module.name)
             shutil.copyfile(PACKAGE / 'libri-gpu' / module.name, module)
             spec = importlib.util.spec_from_file_location('ri_install', root / 'install.py')
             ri = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(ri)
             self.assertTrue(ri.LIBRI_GPU)
             self.assertNotEqual(deploy.BUILD_ID, ri.BUILD_ID)
-            self.assertNotEqual(deploy.MODULE, ri.MODULE)
+            self.assertEqual(deploy.MODULE, ri.MODULE)
             self.assertEqual(set(ri.PARTITIONS), {'4V100', '16V100', '8V100V0'})
             self.assertIn(ri.BUILD_ID, module.read_text())
             self.assertIn('dependencies/ddla/lib', module.read_text())
             self.assertIsNone(ri.omission('dependencies/ddla/lib/libddla.so.0'))
-            shutil.copyfile(PACKAGE / deploy.MODULE.name, root / deploy.MODULE.name)
-            with self.assertRaisesRegex(ValueError, 'ambiguous'):
-                spec.loader.exec_module(ri)
+            physical = root / 'physical'
+            site = physical / ri.MODULE.relative_to('/')
+            site.parent.mkdir(parents=True)
+            (physical / 'opt/apps/abacus').mkdir(parents=True)
+            shutil.copyfile(ri.PREVIOUS, site)
+            site.chmod(0o644)
+            with patch.object(ri, 'PREVIOUS_BINARIES', {}):
+                ri.switch_module(site)
+                self.assertEqual(ri.digest(site), ri.UPGRADE_SHA)
+                ri.switch_module(site)
+                ri.rollback_module(physical)
+                ri.rollback_module(physical)
+                self.assertEqual(ri.digest(site), ri.PREVIOUS_SHA)
+                site.write_text('site administrator change')
+                with self.assertRaisesRegex(ValueError, 'site module'):
+                    ri.switch_module(site)
+                self.assertEqual(site.read_text(), 'site administrator change')
+                with self.assertRaisesRegex(ValueError, 'all three'):
+                    ri.validate_coverage(dict(deliveries=[], pending_partitions=['4V100']))
 
     def test_ri_checks_the_cpu_control_and_kernel_names(self):
         proof = dict(energy_error_ev=0.0, force_error_ev_angstrom=0.0, stress_error_kbar=0.0,

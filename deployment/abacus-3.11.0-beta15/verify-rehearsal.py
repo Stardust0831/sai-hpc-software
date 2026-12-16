@@ -30,6 +30,12 @@ def main():
     root = package.parent / (package.name + '-rehearsal')
     release = deployment.load_release()
     deployment.preflight(release, package, root / 'physical', installed=True)
+    if deployment.LIBRI_GPU:
+        switch = json.loads((root / 'switch.json').read_text())
+        deployment.require(switch.get('verified') is True and
+                           switch.get('rollback_sha256') == deployment.PREVIOUS_SHA and
+                           switch.get('restored_upgrade_sha256') == deployment.UPGRADE_SHA,
+                           'missing original-name rollback proof')
     results = {}
     inherited = None
     if args.inherit_package:
@@ -98,6 +104,8 @@ def main():
     report = dict(release_sha256=deployment.digest(package / 'release.json'), verified=True,
                   partitions=results, pending_partitions=release['pending_partitions'])
     destination = package / 'private-install-acceptance.json'
+    if deployment.LIBRI_GPU:
+        report['module_switch'] = switch
     if destination.exists():
         deployment.require(json.loads(destination.read_text()) == report, 'existing acceptance differs')
     else:

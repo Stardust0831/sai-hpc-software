@@ -25,14 +25,20 @@ VERSION = 'v3.11.0-beta15'
 TRACK = 'release'
 BUILD_ID = VERSION + '-ge592db8e9651-r0c1edb01046c'
 PARTITIONS = ('4V100', '16V100', '8V100V0', 'DSPRHBM')
-RI_MODULE = MODULE.with_name('3.11.0-beta15-libri-gpu-auto')
+PREVIOUS = PACKAGE / 'previous' / MODULE.name
+PREVIOUS_SHA = '976e23971ffe126894cca8fbd8783ffbe1d35ddb74ad6a34981b8d82db50ed62'
+UPGRADE_SHA = '711902ac489c362ff5d39063b2f9004d6220d1b33c0738fedb323723ab76cdba'
+PREVIOUS_ROOT = Path('/opt/apps/abacus/abacus-release-v3.11.0-beta15-ge592db8e9651-r0c1edb01046c')
+PREVIOUS_BINARIES = {
+    '16V100': '0cb8f5455fb8851cadab32774243fabcab20f43d212c34b65298ab4d507b65c4',
+    '4V100': '333a88dd80ff4a86471735a41815e0d8743ed1d3ce7eb6cfd44cc4dd17592d10',
+    '8V100V0': '0cf2666c0673d81b273ce5579b0ad52add1a8ebe71766a55f0613cd168190828',
+    'DSPRHBM': 'dd03aff093b20bef7eff04a9712734bbbd539f67e6901c697ed6bd43e91bbdcc',
+}
 RI_RECIPE = 'd8d7fe11ff7beffa008633788975844168d655cb9b6e4d03c3181db1e45f0bbb'
-LIBRI_GPU = (PACKAGE / RI_MODULE.name).is_file()
+LIBRI_GPU = PREVIOUS.parent.exists()
 if LIBRI_GPU:
-    if (PACKAGE / MODULE.name).exists() or (PACKAGE / RI_MODULE.name).is_symlink():
-        raise ValueError('ambiguous beta15 package')
     BUILD_ID = VERSION + '-ge592db8e9651-r' + RI_RECIPE[:12] + '-d024c69bee0af'
-    MODULE = RI_MODULE
     PARTITIONS = ('4V100', '16V100', '8V100V0')
 
 
@@ -233,6 +239,8 @@ def load_release():
 def validate_coverage(release):
     delivered = [d['partition'] for d in release['deliveries']]
     pending = release['pending_partitions']
+    if LIBRI_GPU:
+        require(not pending, 'GPU upgrade requires all three V100 partitions')
     require(bool(delivered) and len(set(delivered)) == len(delivered) and
             len(set(pending)) == len(pending) and not set(delivered) & set(pending) and
             set(delivered) | set(pending) == set(PARTITIONS), 'incomplete partition accounting')
@@ -333,9 +341,65 @@ def preflight(release, project, physical_root=Path('/'), *, installed=False):
             print(f"  {spec['identity']['software']}: {result['files']} files, {result['bytes']/1024**2:.2f} MiB", flush=True)
     module = physical_root / MODULE.relative_to('/')
     plain(module)
-    if installed or module.exists():
+    if LIBRI_GPU:
+        check_upgrade(module, installed=installed)
+    elif installed or module.exists():
         require(module.is_file() and stat.S_IMODE(module.stat().st_mode) == 0o644 and
                 module.read_bytes() == (PACKAGE / MODULE.name).read_bytes(), 'existing site module differs')
+
+
+def check_upgrade(module, *, installed=False):
+    for path, expected in ((PREVIOUS, PREVIOUS_SHA), (PACKAGE / MODULE.name, UPGRADE_SHA)):
+        plain(path)
+        require(path.is_file() and digest(path) == expected, 'unrecognized packaged module')
+    for partition, expected in PREVIOUS_BINARIES.items():
+        binary = PREVIOUS_ROOT / partition / 'bin/abacus'
+        require(binary.is_file() and os.access(binary, os.X_OK) and digest(binary) == expected,
+                'original beta15 binary changed on ' + partition)
+    plain(module)
+    require(module.is_file() and stat.S_IMODE(module.stat().st_mode) == 0o644 and
+            digest(module) in ({UPGRADE_SHA} if installed else {PREVIOUS_SHA, UPGRADE_SHA}),
+            'original or upgraded site module required')
+
+
+def switch_module(module, *, rollback=False):
+    # The application lock covers staging, revalidation and the atomic rename.
+    check_upgrade(module)
+    desired = PREVIOUS_SHA if rollback else UPGRADE_SHA
+    if digest(module) == desired:
+        return
+    previous = module.stat()
+    stage = module.with_name('.' + module.name + '.incoming-' + str(os.getpid()))
+    source = PREVIOUS if rollback else PACKAGE / MODULE.name
+    with stage.open('xb') as output:
+        output.write(source.read_bytes())
+        output.flush()
+        current = os.fstat(output.fileno())
+        if (current.st_uid, current.st_gid) != (previous.st_uid, previous.st_gid):
+            os.fchown(output.fileno(), previous.st_uid, previous.st_gid)
+        os.fchmod(output.fileno(), 0o644)
+        os.fsync(output.fileno())
+    try:
+        require(digest(stage) == desired, 'staged module changed')
+        plain(module)
+        require(os.path.samestat(previous, module.stat()) and digest(module) ==
+                (UPGRADE_SHA if rollback else PREVIOUS_SHA), 'site module changed during staging')
+        os.replace(stage, module)
+        require(digest(module) == desired, 'module verification failed')
+    finally:
+        stage.unlink(missing_ok=True)
+
+
+def rollback_module(physical_root=Path('/')):
+    require(LIBRI_GPU, 'rollback requires the LibRI GPU package')
+    app_root = physical_root / 'opt/apps/abacus'
+    plain(app_root)
+    descriptor = os.open(app_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        switch_module(physical_root / MODULE.relative_to('/'), rollback=True)
+    finally:
+        os.close(descriptor)
 
 
 def directories(path):
@@ -425,7 +489,9 @@ def install(release, project, physical_root=Path('/')):
                 print('Installed ' + str(target), flush=True)
         module = physical_root / MODULE.relative_to('/')
         directories(module.parent)
-        if not module.exists():
+        if LIBRI_GPU:
+            switch_module(module)
+        elif not module.exists():
             stage = module.with_name('.' + module.name + '.incoming-' + str(os.getpid()))
             with stage.open('xb') as output:
                 output.write((PACKAGE / MODULE.name).read_bytes())
@@ -445,8 +511,13 @@ def main():
     operation.add_argument('--check', action='store_true')
     operation.add_argument('--install', action='store_true')
     operation.add_argument('--verify', action='store_true')
+    operation.add_argument('--rollback', action='store_true')
     parser.add_argument('--project', type=Path, default=PROJECT)
     args = parser.parse_args()
+    if args.rollback:
+        rollback_module()
+        print('ABACUS_PREVIOUS_MODULE_RESTORED')
+        return
     release = load_release()
     if args.install:
         install(release, args.project)

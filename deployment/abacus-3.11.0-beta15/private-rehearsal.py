@@ -30,13 +30,26 @@ def install():
     ROOT.mkdir(exist_ok=True)
     PHYSICAL.mkdir(exist_ok=True)
     release = deployment.load_release()
+    site = PHYSICAL / deployment.MODULE.relative_to('/')
+    if deployment.LIBRI_GPU and not site.exists():
+        deployment.directories(site.parent)
+        with site.open('xb') as stream:
+            stream.write(deployment.PREVIOUS.read_bytes())
+        site.chmod(0o644)
     deployment.install(release, PACKAGE, PHYSICAL)
+    if deployment.LIBRI_GPU:
+        deployment.rollback_module(PHYSICAL)
+        deployment.require(deployment.digest(site) == deployment.PREVIOUS_SHA, 'rollback mismatch')
+        deployment.install(release, PACKAGE, PHYSICAL)
+        write(ROOT / 'switch.json', dict(rollback_sha256=deployment.PREVIOUS_SHA,
+              restored_upgrade_sha256=deployment.digest(site), verified=True))
     module = (PACKAGE / deployment.MODULE.name).read_text()
     modules = ROOT / 'modules/abacus'
     modules.mkdir(parents=True, exist_ok=True)
     # The only module change for rehearsal is its application path.
     target = modules / deployment.MODULE.name
-    text = module.replace('/opt/apps/abacus/', str(PHYSICAL / 'opt/apps/abacus') + '/')
+    target_root = '/opt/apps/abacus/abacus-release-' + deployment.BUILD_ID
+    text = module.replace(target_root, str(PHYSICAL / target_root.lstrip('/')))
     if target.exists():
         deployment.require(target.read_text() == text, 'private module changed')
     else:

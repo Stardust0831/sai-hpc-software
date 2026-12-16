@@ -267,7 +267,7 @@ class AbacusNativeChecksTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('tclsh'), 'Tcl is required to evaluate the public module')
 class AbacusModuleTests(unittest.TestCase):
-    def evaluate(self, partition, mode='load', saved=None):
+    def evaluate(self, partition, mode='load', saved=None, *, module=None, saved_build=None):
         # Real Tcl evaluation, with filesystem/module operations recorded by a
         # minimal module host. Loading on the real site is checked after install.
         script = '''
@@ -285,13 +285,13 @@ if {[catch {source $env(TEST_MODULE)} message]} {puts stderr $message; exit 1}
 puts $calls
 puts [info exists env(SAI_ABACUS_PREFIX)]
 '''
-        env = dict(os.environ, TEST_MODULE=str(PACKAGE / '3.11.0-beta11-auto'), TEST_MODE=mode,
+        env = dict(os.environ, TEST_MODULE=str(module or PACKAGE / '3.11.0-beta11-auto'), TEST_MODE=mode,
                    SLURM_JOB_ID='123', SLURM_JOB_PARTITION=partition)
         for key in ('SAI_ABACUS_PREFIX', 'SAI_ABACUS_NATIVE_PARTITION'):
             env.pop(key, None)
         if saved:
             env['SAI_ABACUS_NATIVE_PARTITION'] = saved
-            env['SAI_ABACUS_PREFIX'] = '/opt/apps/abacus/abacus-release-' + native.deployment.BUILD_ID + '/' + saved
+            env['SAI_ABACUS_PREFIX'] = '/opt/apps/abacus/abacus-release-' + (saved_build or native.deployment.BUILD_ID) + '/' + saved
         return subprocess.run(['tclsh'], input=script, env=env, capture_output=True, text=True)
 
     def test_each_partition_loads_native_binary_and_matching_dependency_family(self):
@@ -312,6 +312,25 @@ puts [info exists env(SAI_ABACUS_PREFIX)]
         self.assertTrue(result.stdout.endswith('0\n'))
         self.assertNotEqual(self.evaluate('other').returncode, 0)
         self.assertNotEqual(self.evaluate('4V100', saved='16V100').returncode, 0)
+
+    def test_beta15_upgrade_keeps_cpu_and_unloads_both_gpu_builds(self):
+        module = PACKAGE.parent / 'abacus-3.11.0-beta15/libri-gpu/3.11.0-beta15-auto'
+        old = 'v3.11.0-beta15-ge592db8e9651-r0c1edb01046c'
+        new = 'v3.11.0-beta15-ge592db8e9651-rd8d7fe11ff7b-d024c69bee0af'
+        for partition in ('DSPRHBM', '16V100', '4V100', '8V100V0'):
+            gpu = partition != 'DSPRHBM'
+            expected = (new if gpu else old) + '/' + partition
+            result = self.evaluate(partition, module=module)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(expected + '/bin', result.stdout)
+            self.assertEqual('dependencies/ddla/lib' in result.stdout, gpu)
+            self.assertIn('libxc/7.2.1-' + ('cuda' if gpu else 'cpu') + '-auto', result.stdout)
+            for build in ((old, new) if gpu else (old,)):
+                unloaded = self.evaluate('other', mode='remove', saved=partition, module=module, saved_build=build)
+                self.assertEqual(unloaded.returncode, 0, unloaded.stderr)
+                self.assertIn(build + '/' + partition + '/bin', unloaded.stdout)
+                self.assertTrue(unloaded.stdout.endswith('0\n'))
+        self.assertNotEqual(self.evaluate('other', module=module).returncode, 0)
 
 
 if __name__ == '__main__':
