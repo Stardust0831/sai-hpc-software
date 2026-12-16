@@ -54,13 +54,14 @@ class ParityTests(unittest.TestCase):
         self.prefix = Path("/opt/software/abacus/v1/4v100-avx512")
         self.info = "\n".join(f"{key}: yes" for key in
                               self.lock["required_info"] + self.lock["required_gpu_info"])
-        self.info = self.info.replace("LibRI Support: yes", "LibRI Support: yes (v2.1.1)")
+        self.info = self.info.replace("LibRI Support: yes", "LibRI Support: yes (v3.0.0)")
         self.info = self.info.replace("LibTorch Support: yes", "LibTorch Support: yes (v2.1.2)")
         self.cache = "\n".join(f"{key}:BOOL=ON" for key in
                                self.lock["required_options"] + self.lock["required_gpu_options"])
         self.info += '\nRapidJSON Support: yes (v1.1.0)'
         self.cache += '\nENABLE_RAPIDJSON:BOOL=ON'
         self.ldd = "\n".join([
+            f"libddla.so.0 => {self.prefix}/dependencies/ddla/lib/libddla.so.0",
             "libelpa_openmp.so.19 => /opt/devtools/elpa/elpa-2026.02.001-2603-gnu-avx512/nvidia/lib/libelpa_openmp.so.19",
             f"libtorch_cpu.so => {self.prefix}/dependencies/libtorch/lib/libtorch_cpu.so",
             f"libnep.so => {self.prefix}/dependencies/nep/lib/libnep.so",
@@ -263,16 +264,35 @@ class ParityTests(unittest.TestCase):
             with self.subTest(option=option):
                 with self.assertRaises(ValueError):
                     self.check(cache=self.cache.replace(f"{option}:BOOL=ON", f"{option}:BOOL=OFF"))
-        for version in ("v2.1.1", "v2.1.2"):
+        for version in ("v3.0.0", "v2.1.2"):
             with self.assertRaises(ValueError):
                 self.check(info=self.info.replace(version, "v1.0.0"))
 
     def test_cpu_retains_full_cpu_features_without_requiring_gpu_support(self):
         cache = "\n".join(f"{key}:BOOL=ON" for key in self.lock["required_options"]) + "\nUSE_CUDA:BOOL=OFF\nENABLE_RAPIDJSON:BOOL=ON"
-        ldd = self.ldd.replace("gnu-avx512/nvidia", "gnu-avx512/cpu")
-        self.check(cache=cache, target="dsprhbm", ldd=ldd)
+        ldd = "\n".join(line for line in self.ldd.splitlines() if "libddla.so" not in line)
+        ldd = ldd.replace("gnu-avx512/nvidia", "gnu-avx512/cpu")
+        self.check(cache=cache, target="dsprhbm", ldd=ldd, info=self.info.replace("v3.0.0", "v2.1.1"))
         with self.assertRaises(ValueError):
             self.check(cache=cache.replace("USE_CUDA:BOOL=OFF", "USE_CUDA:BOOL=ON"), target="dsprhbm", ldd=ldd)
+
+    def test_zero_minor_and_patch_numbers_are_valid_in_libri_build_info(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            path = source / 'cmake/CollectBuildInfoVars.cmake'
+            path.parent.mkdir()
+            path.write_text('if(LIBRI_MAJOR\n       AND LIBRI_MINOR\n       AND LIBRI_PATCH)\nendif()\n')
+            deps.repair_libri_version(source)
+            patched = path.read_text()
+            self.assertEqual(patched.count('MATCHES "^[0-9]+$"'), 3)
+            deps.repair_libri_version(source)
+            self.assertEqual(path.read_text(), patched)
+
+    def test_gpu_ri_requires_the_packaged_ddla_and_compatible_headers(self):
+        with self.assertRaisesRegex(ValueError, "libddla.so"):
+            self.check(ldd=self.ldd.replace("dependencies/ddla/lib", "external/lib"))
+        with self.assertRaisesRegex(ValueError, "LibRI Support"):
+            self.check(info=self.info.replace("v3.0.0", "v2.1.1"))
 
     def test_gpu_elpa_rejects_legacy_and_wrong_partition_libraries(self):
         for target, variant in (("4v100-avx512", "avx512"), ("16v100-avx2", "avx2"),
@@ -473,7 +493,7 @@ class ParityTests(unittest.TestCase):
                 deps.extract_archive(archive, folder / "bad", "libtorch")
 
     def test_dependency_lock_is_content_pinned_and_build_mount_is_precise_readonly(self):
-        self.assertEqual(len(self.lock["archives"]), 8)
+        self.assertEqual(len(self.lock["archives"]), 10)
         for archive in self.lock["archives"]:
             self.assertRegex(archive["sha256"], r"^[0-9a-f]{64}$")
         args = argparse.Namespace(software="abacus", run_id="test", sha="a" * 40,

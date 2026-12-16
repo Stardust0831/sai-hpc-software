@@ -19,7 +19,8 @@ from delivery_layout import artifact_path, load_artifact, validate_record, valid
 ROOT = Path(os.environ.get("SAI_SOFTWARE_ROOT", Path.home() / "sai-hpc-software")).resolve()
 CONTROL = Path(__file__).resolve().parent
 GPU_TARGETS = {"4v100-avx512", "16v100-avx2", "8v100v0-avx512"}
-ENERGIES = {"cusolvermp": -196.6221723701324322, "nccl": -4869.7470518349809936}
+ENERGIES = {"cusolvermp": -196.6221723701324322, "nccl": -4869.7470518349809936,
+            "libri-cpu": -428.9943139416827, "libri-gpu": -428.9943139416827}
 # Buffer-size queries and --info/build flags are deliberately not execution
 # evidence. Real library logging must show the generalized eigensolve itself.
 EIGENSOLVE = re.compile(r"\bcusolverMp(?:Sygvd|Hegvd)\b", re.IGNORECASE)
@@ -197,6 +198,15 @@ def verify_evidence(task, request):
             raise ValueError(f"{feature}: wrong final energy: {energy}")
         energies[feature] = energy
         log = read_evidence(result / "abacus.log")
+        if feature.startswith("libri-"):
+            backend = feature.removeprefix("libri-")
+            echoed = read_evidence(case / "OUT.autotest/INPUT.info")
+            for key, value in (("device", "gpu"), ("device_exx", backend),
+                               ("basis_type", "lcao"), ("dft_functional", "hse")):
+                if re.findall(rf"^\s*{key}\s+(\S+)", echoed, re.M | re.I) != [value]:
+                    raise ValueError(f"{feature}: missing or unexpected {key} in effective INPUT")
+            matched[feature] = [f"device_exx {backend}"]
+            continue
         pattern = EIGENSOLVE if feature == "cusolvermp" else COLLECTIVE
         evidence = [line for line in log.splitlines() if pattern.search(line)]
         if feature == "cusolvermp":
@@ -206,7 +216,11 @@ def verify_evidence(task, request):
         if feature == "nccl":
             nccl_collectives.update(COLLECTIVE.search(line).group(1) for line in evidence)
         matched[feature] = evidence[:4]
+    delta = abs(energies["libri-cpu"] - energies["libri-gpu"])
+    if delta > 1e-6:
+        raise ValueError(f"LibRI CPU/GPU HSE energy mismatch: {delta} eV")
     return {"verified": True, "identity": identity, "job": job, "artifact_sha256": request["artifact_sha256"],
+            "libri_hse_delta_ev": delta,
             "nodes": 2, "ranks": 2, "nccl_collective": True,
             "nccl_collectives": sorted(nccl_collectives),
             "cusolvermp_eigensolve": True, "final_energy_ev": energies,

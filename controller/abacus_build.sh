@@ -37,7 +37,7 @@ case "$target" in
   *) exit 2;;
 esac
 if [[ "$target" != dsprhbm ]]; then
-  opts+=(-DENABLE_CUSOLVERMP=ON -DENABLE_CUBLASMP=ON
+  opts+=(-DENABLE_LIBRI_GPU=ON -DENABLE_CUSOLVERMP=ON -DENABLE_CUBLASMP=ON
          -DENABLE_NCCL_PARALLEL_DEVICE=ON)
 fi
 if [[ -n "$abacus_libxc_root" && "${LIBXC_ROOT:-}" != "$abacus_libxc_root" ]]; then
@@ -62,6 +62,7 @@ opts+=("${abacus_dependency_options[@]}")
 # translation unit; newer upstream sources include these headers. Keep the
 # source SHA unchanged while applying the minimal compatibility fix in-recipe.
 if [[ "$target" != dsprhbm ]]; then
+  python3 /control/abacus_dependencies.py repair-libri-version
   sed -i '/#include "source_base\/module_device\/device_check.h"/a #include "source_base/global_variable.h"\n#include "source_base/global_function.h"' \
     /workspace/source/source/source_hsolver/kernels/cuda/diag_cusolvermp.cu
 fi
@@ -79,6 +80,9 @@ test -x "$INSTALL_PREFIX/bin/abacus"
 # clean LD_LIBRARY_PATH.  Without this temporary path the build is complete,
 # but the post-install probe falsely reports a missing library.
 abacus_probe_ld="$INSTALL_PREFIX/lib:$INSTALL_PREFIX/lib64:$INSTALL_PREFIX/dependencies/full/lib:$INSTALL_PREFIX/dependencies/nep/lib:$INSTALL_PREFIX/dependencies/libtorch/lib:${LD_LIBRARY_PATH:-}"
+if [[ "$target" != dsprhbm ]]; then
+  abacus_probe_ld="$INSTALL_PREFIX/dependencies/ddla/lib:$abacus_probe_ld"
+fi
 LD_LIBRARY_PATH="$abacus_probe_ld" "$INSTALL_PREFIX/bin/abacus" --info
 
 # Keep a small scientific case inside the single SIF for end-to-end MPI
@@ -117,6 +121,12 @@ done
 if [[ "$target" != dsprhbm ]]; then
   fixtures="$INSTALL_PREFIX/share/sai/gpu-cases"
   mkdir -p "$fixtures/cusolvermp/PP_ORB" "$fixtures/nccl/PP_ORB"
+  for backend in cpu gpu; do
+    cp -a "$benchmarks/hse" "$fixtures/libri-$backend"
+    input="$fixtures/libri-$backend/INPUT"
+    sed -i -E '/^[[:space:]]*(ks_solver|device|device_exx)[[:space:]]/d' "$input"
+    printf '\nks_solver cusolvermp\ndevice gpu\ndevice_exx %s\n' "$backend" >> "$input"
+  done
   # Upstream removed this directory while consolidating GPU tests. Keep the
   # reviewed two-Si cuSOLVERMp regression independent of upstream test layout.
   python3 - "$fixtures/cusolvermp" <<'PY'

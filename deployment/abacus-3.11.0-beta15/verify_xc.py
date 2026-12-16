@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 
 
@@ -66,10 +67,68 @@ def validate_selection(identity):
         raise ValueError('XC qualification requires an explicit Libxc deployment selection')
 
 
+NSYS = '/opt/devtools/nvidia/cuda-12.9.1/bin/nsys'
+
+
+def ddla_kernels(database):
+    """Count completed LibDDLA variable-batch GEMMs, not ordinary GPU work."""
+    with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as connection:
+        rows = connection.execute("""
+            SELECT name.value, COUNT(*)
+            FROM CUPTI_ACTIVITY_KIND_KERNEL AS kernel
+            JOIN StringIds AS name ON kernel.demangledName = name.id
+            WHERE kernel.end > kernel.start GROUP BY name.value
+        """).fetchall()
+    if not rows:
+        raise ValueError('empty CUDA kernel trace')
+    return {name: count for name, count in rows
+            if re.search(r'\bgemm_template_vbatched_(?:nn|nt|tn|tt)_kernel\b', name)}
+
+
+def trace_libri(base, artifact, prefix, output):
+    pair = {}
+    for backend in ('cpu', 'gpu'):
+        case = output / ('libri-' + backend)
+        shutil.copytree(output / 'fixtures/hse', case)
+        lines = (case / 'INPUT').read_text().splitlines()
+        replaced = {'device', 'device_xc', 'device_exx', 'kpar', 'bndpar', 'scf_thr'}
+        lines = [line for line in lines if not line.split() or line.split()[0].lower() not in replaced]
+        lines += ['device gpu', 'device_xc cpu', 'device_exx ' + backend,
+                  'kpar 1', 'bndpar 1', 'scf_thr 1e-9']
+        (case / 'INPUT').write_text('\n'.join(lines) + '\n')
+        script = ('source "$1/share/sai/runtime-env.sh"; '
+                  'export LD_PRELOAD=/qualification/xc_audit.so${LD_PRELOAD:+:$LD_PRELOAD}; '
+                  'exec "$1/bin/abacus"')
+        with (case / 'abacus.log').open('x') as log:
+            call(base + ['--env', 'HOME=/qualification', '--pwd', '/qualification/' + case.name,
+                         artifact, NSYS, 'profile',
+                         '--trace=cuda', '--sample=none', '--cpuctxsw=none', '--output=trace',
+                         '/usr/bin/bash', '-ec', script, 'bash', prefix],
+                 stdout=log, stderr=subprocess.STDOUT, timeout=900)
+        call([NSYS, 'export', '--type=sqlite', '--output=trace.sqlite', 'trace.nsys-rep'],
+             cwd=case, env=dict(os.environ, TMPDIR=str(output / 'tmp'), HOME=str(output)), timeout=300)
+        kernels = ddla_kernels(case / 'trace.sqlite')
+        if bool(kernels) != (backend == 'gpu'):
+            raise ValueError('wrong LibDDLA kernel activity for device_exx ' + backend)
+        pair[backend] = dict(result(case), ddla_kernels=kernels,
+                             trace_sha256=hash_file(case / 'trace.nsys-rep'),
+                             input_sha256=hash_file(case / 'INPUT'))
+    cpu, gpu = pair['cpu'], pair['gpu']
+    if any(len(row['forces_ev_angstrom']) != 9 for row in pair.values()):
+        raise ValueError('incomplete water force table')
+    energy = abs(cpu['energy_ev'] - gpu['energy_ev'])
+    force = max(abs(a-b) for a, b in zip(cpu['forces_ev_angstrom'], gpu['forces_ev_angstrom']))
+    stress = max(abs(a-b) for a, b in zip(cpu['stress_kbar'], gpu['stress_kbar']))
+    if energy > 1e-6 or force > 1e-5 or stress > 1e-4:
+        raise ValueError('LibRI CPU/GPU numerical mismatch')
+    return dict(results=pair, energy_error_ev=energy, force_error_ev_angstrom=force, stress_error_kbar=stress)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('artifact', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--libri-gpu', action='store_true')
     args = parser.parse_args()
     manifest = json.loads(args.artifact.with_suffix('.json').read_text())
     identity = manifest['identity']
@@ -136,6 +195,8 @@ def main():
         (output / 'evidence.json').write_text(json.dumps(evidence, indent=2) + '\n')
         if energy_error > 1e-5 or force_error > 1e-5 or stress_error > 1e-4:
             raise ValueError('XC host/device numerical mismatch: ' + name)
+    if args.libri_gpu:
+        evidence['libri_gpu'] = trace_libri(base, args.artifact, prefix, output)
     evidence['verified'] = True
     (output / 'evidence.json').write_text(json.dumps(evidence, indent=2) + '\n')
     (output / 'PASS').write_text('CPU/GPU XC energy and force comparison; actual device-pointer calls.\n')

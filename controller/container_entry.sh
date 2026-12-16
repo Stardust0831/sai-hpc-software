@@ -32,6 +32,7 @@ metadata() {
         done
         printf '%s\n' 'export PATH="$sai_abacus_prefix/bin:$PATH"' \
           'export LD_LIBRARY_PATH="$sai_abacus_prefix/lib:$sai_abacus_prefix/lib64:$sai_abacus_prefix/dependencies/full/lib:$sai_abacus_prefix/dependencies/libtorch/lib:$sai_abacus_prefix/dependencies/nep/lib:${LD_LIBRARY_PATH:-}"' \
+          'if [[ -d "$sai_abacus_prefix/dependencies/ddla/lib" ]]; then export LD_LIBRARY_PATH="$sai_abacus_prefix/dependencies/ddla/lib:$LD_LIBRARY_PATH"; fi' \
           'unset sai_abacus_prefix'
     } > "$INSTALL_PREFIX/share/sai/runtime-env.sh"
     python3 /control/abacus_features.py "$INSTALL_PREFIX" "$target" --native-phase metadata
@@ -84,7 +85,7 @@ case "$op" in
     printf '%s\n' "$dependencies"
     if [[ "$dependencies" == *"not found"* ]]; then exit 1; fi
     if [[ "$target" != dsprhbm ]]; then
-        for feature in CUSOLVERMP CUBLASMP NCCL_PARALLEL_DEVICE; do
+        for feature in CUSOLVERMP CUBLASMP NCCL_PARALLEL_DEVICE LIBRI_GPU; do
             grep -qx "ENABLE_${feature}:BOOL=ON" "$INSTALL_PREFIX/share/sai/CMakeCache.txt"
         done
         grep -Eq 'CUSOLVERMP Support:[[:space:]]+yes' <<< "$info"

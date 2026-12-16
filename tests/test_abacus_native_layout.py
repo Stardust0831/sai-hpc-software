@@ -26,6 +26,8 @@ class NativeLayoutTests(unittest.TestCase):
                 ldd = "libmpi.so.40 => " + environment["MPI_HOME"] + "/lib/libmpi.so.40 (0x1234)"
                 entry = features.make_entry(identity, environment, modules, ldd)
                 self.assertEqual(entry["identity"], identity)
+                self.assertEqual(identity["install_prefix"] + "/dependencies/ddla/lib" in
+                                 entry["runtime"]["prepend"]["LD_LIBRARY_PATH"], target != "dsprhbm")
                 self.assertIn("elpa/2026.02.001-2603-gnu-auto", entry["runtime"]["modules"])
                 self.assertEqual("nvmplibs/26.7-tmp" in entry["runtime"]["modules"], target != "dsprhbm")
                 self.assertTrue({identity["install_prefix"] + "/" + suffix for suffix in

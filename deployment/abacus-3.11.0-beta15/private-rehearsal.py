@@ -30,13 +30,26 @@ def install():
     ROOT.mkdir(exist_ok=True)
     PHYSICAL.mkdir(exist_ok=True)
     release = deployment.load_release()
+    site = PHYSICAL / deployment.MODULE.relative_to('/')
+    if deployment.LIBRI_GPU and not site.exists():
+        deployment.directories(site.parent)
+        with site.open('xb') as stream:
+            stream.write(deployment.PREVIOUS.read_bytes())
+        site.chmod(0o644)
     deployment.install(release, PACKAGE, PHYSICAL)
+    if deployment.LIBRI_GPU:
+        deployment.rollback_module(PHYSICAL)
+        deployment.require(deployment.digest(site) == deployment.PREVIOUS_SHA, 'rollback mismatch')
+        deployment.install(release, PACKAGE, PHYSICAL)
+        write(ROOT / 'switch.json', dict(rollback_sha256=deployment.PREVIOUS_SHA,
+              restored_upgrade_sha256=deployment.digest(site), verified=True))
     module = (PACKAGE / deployment.MODULE.name).read_text()
     modules = ROOT / 'modules/abacus'
     modules.mkdir(parents=True, exist_ok=True)
     # The only module change for rehearsal is its application path.
     target = modules / deployment.MODULE.name
-    text = module.replace('/opt/apps/abacus/', str(PHYSICAL / 'opt/apps/abacus') + '/')
+    target_root = '/opt/apps/abacus/abacus-release-' + deployment.BUILD_ID
+    text = module.replace(target_root, str(PHYSICAL / target_root.lstrip('/')))
     if target.exists():
         deployment.require(target.read_text() == text, 'private module changed')
     else:
@@ -86,7 +99,7 @@ source /etc/profile.d/lmod.sh
 module purge
 module use /opt/modules/modulefiles/devtools /opt/modules/modulefiles/apps
 module use ''' + shlex.quote(str(ROOT / 'modules')) + '''
-module load abacus/3.11.0-beta15-auto
+module load abacus/''' + shlex.quote(deployment.MODULE.name) + '''
 set -u
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export SLURM_EXPORT_ENV=ALL
@@ -97,7 +110,7 @@ export TMPDIR=''' + shlex.quote(str(output / 'tmp')) + '''
 mkdir -p "$TMPDIR"
 module -t list > ''' + shlex.quote(str(output / 'modules.txt')) + ''' 2>&1
 python3 -B ''' + shlex.quote(str(Path(__file__))) + ' run ' + shlex.quote(partition) + '''
-module unload abacus/3.11.0-beta15-auto
+module unload abacus/''' + shlex.quote(deployment.MODULE.name) + '''
 [[ -z "${SAI_ABACUS_PREFIX:-}" && -z "${SAI_ABACUS_NATIVE_PARTITION:-}" && -z "${ABACUS_ROOT:-}" ]]
 printf 'PASS\\n' > ''' + shlex.quote(str(output / 'module-unloaded.txt')) + '\n')
         command = ['sbatch', '--parsable', '--account=proj-sai-hpc-software', '--partition=' + partition,
@@ -147,7 +160,10 @@ def run(partition):
     deployment.require(expected_module in os.environ.get('LOADEDMODULES', '').split(':'),
                        'selected Libxc module is not loaded')
     deployment.require(re.search(r'libxc\.so\S*\s+=>\s+' + re.escape(libxc), loader), 'wrong public Libxc')
-    for lib, relative in [('libtorch_cpu.so', 'dependencies/libtorch/lib/'), ('libnep_cpu.so', 'dependencies/nep/lib/')]:
+    libraries = [('libtorch_cpu.so', 'dependencies/libtorch/lib/'), ('libnep_cpu.so', 'dependencies/nep/lib/')]
+    if deployment.LIBRI_GPU:
+        libraries.append(('libddla.so', 'dependencies/ddla/lib/'))
+    for lib, relative in libraries:
         deployment.require(re.search(re.escape(lib) + r'\S*\s+=>\s+' + re.escape(str(prefix) + '/' + relative), loader),
                            'private native library was not loaded: ' + lib)
     info = subprocess.check_output([str(binary), '--info'], text=True, stderr=subprocess.STDOUT)
@@ -171,6 +187,9 @@ def run(partition):
                            'native energy differs: ' + name)
         values[name] = dict(energy_ev=energy, error_ev=error, running_sha256=deployment.digest(logs[0]),
                             stdout_sha256=deployment.digest(folder / 'native.log'))
+    if deployment.LIBRI_GPU:
+        deployment.require(abs(values['libri-cpu']['energy_ev'] - values['libri-gpu']['energy_ev']) <= 1e-6,
+                           'native LibRI CPU/GPU HSE energy mismatch')
     write(output / 'result.json', dict(verified=True, partition=partition, cases=values,
           job=os.environ['SLURM_JOB_ID'], image_sha256=delivery['image_sha256'],
           binary_sha256=deployment.digest(binary), libxc_root=libxc,

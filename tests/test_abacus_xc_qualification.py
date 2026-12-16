@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -30,6 +31,25 @@ Stress_x Stress_y Stress_z
 
 
 class XCQualificationTests(unittest.TestCase):
+    def test_only_completed_ddla_vbatched_kernels_count_as_gpu_ri(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db = Path(temporary) / 'trace.sqlite'
+            kernel = 'void gemm_template_vbatched_nt_kernel<double, 16>(...)'
+            with sqlite3.connect(db) as con:
+                con.execute('CREATE TABLE StringIds(id INTEGER, value TEXT)')
+                con.execute('CREATE TABLE CUPTI_ACTIVITY_KIND_KERNEL(start INTEGER, end INTEGER, demangledName INTEGER)')
+                con.executemany('INSERT INTO StringIds VALUES (?, ?)', [(1, kernel), (2, 'cublas'), (3, 'validate_and_max_dimensions')])
+                con.execute('INSERT INTO CUPTI_ACTIVITY_KIND_KERNEL VALUES (7, 7, 1)')
+                con.commit()
+                with self.assertRaisesRegex(ValueError, 'empty CUDA'):
+                    VERIFY.ddla_kernels(db)
+                con.executemany('INSERT INTO CUPTI_ACTIVITY_KIND_KERNEL VALUES (7, 9, ?)', [(2,), (3,)])
+                con.commit()
+                self.assertEqual(VERIFY.ddla_kernels(db), {})
+                con.executemany('INSERT INTO CUPTI_ACTIVITY_KIND_KERNEL VALUES (7, 9, ?)', [(1,), (1,)])
+                con.commit()
+                self.assertEqual(VERIFY.ddla_kernels(db), {kernel: 2})
+
     def test_xc_requires_explicit_selection_or_exact_frozen_historical_recipe(self):
         identity = dict(software='abacus', partition='4V100',
             source_sha='e592db8e9651bd2eb69a571c3cc9728418f03267',

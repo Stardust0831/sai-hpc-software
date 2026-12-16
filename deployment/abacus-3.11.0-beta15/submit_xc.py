@@ -13,6 +13,8 @@ from verify_xc import validate_selection
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('build_run', type=Path)
+    parser.add_argument('--libri-gpu', action='store_true',
+                        help='also trace the CPU/GPU EXX pair on the selected beta15 build')
     parser.add_argument('--retry-after', type=int, help='retry only a confirmed failed/cancelled XC job')
     args = parser.parse_args()
     build = args.build_run.resolve()
@@ -74,13 +76,14 @@ def main():
                  'python3 ' + q(str(Path(request['controller']) / 'software_controller.py')) +
                  ' monitor ' + q(build.name) + ' --timeout 60 --interval 5',
                  'artifact=$(cat ' + q(str(build / 'artifact.path')) + ')',
-                 'python3 ' + q(str(recipe / 'verify_xc.py')) + ' "$artifact" ' + q(str(task / 'result'))]
+                 'python3 -B ' + q(str(recipe / 'verify_xc.py')) + ' "$artifact" ' + q(str(task / 'result')) +
+                 (' --libri-gpu' if args.libri_gpu else '')]
         script = task / 'job.sbatch'
         script.write_text('\n'.join(lines) + '\n')
         subprocess.run(['bash', '-n', str(script)], check=True)
         subprocess.run(['sbatch', '--test-only', str(script)], check=True)
         (task / 'submission-intent.json').write_text(json.dumps(dict(
-            build=str(build), recipe=str(recipe), identity=request['identity'],
+            build=str(build), recipe=str(recipe), identity=request['identity'], libri_gpu=args.libri_gpu,
             deployment=request['identity'].get('deployment', 'historical-0c1edb01046c'))) + '\n')
         job = subprocess.check_output(['sbatch', '--parsable', str(script)], text=True).strip().split(';')[0]
         if not job.isdecimal():

@@ -1,5 +1,9 @@
 # ABACUS beta15 with public Libxc 7.2.1
 
+For the proposed V100 replacement under the existing module name, see the
+[LibRI GPU upgrade](libri-gpu/README.md). The original qualification below
+covers the previous build. The upgrade requires separate performance review.
+
 Source: `deepmodeling/abacus-develop`, tag `v3.11.0-beta15`, commit
 `e592db8e9651bd2eb69a571c3cc9728418f03267`.
 
