@@ -2,6 +2,23 @@
 
 Keep `abacus/3.11.0-beta15-auto`. Use the new LibRI GPU build on 4V100, 16V100 and 8V100V0. Keep the original CPU prefix and dependencies on DSPRHBM. Retain the old binaries for rollback. A100 is outside this qualification.
 
+## Review required
+
+Automatic publication remains blocked. On 4V100 the CPU HSE case took 0.89 s of summed SCF iteration time against 0.55 s and 0.56 s for `abacus/v3.9.0.26-sm70-auto` in jobs 3695854 and 3695894. Both ratios exceed 1.10. The old beta15 also recorded 0.89 s against 0.55 s in job 3672222. A direct comparison with the previous beta15 has a different baseline and cannot clear this gate.
+
+Review the qualification report, the original measurements and the private installation results before deciding on a manual module change. The package's `verified` field covers SIF science and native export. A successful `--check` confirms installation prerequisites. Neither grants publication approval.
+
+## Private trial
+
+In a fresh allocation with access to the project, load the same name from the private module tree. Check the resolved path before running. On V100 it should point inside the rehearsal directory. DSPRHBM keeps its existing CPU prefix.
+
+```bash
+module use /org/org-open-sai/proj-sai-hpc-software/tasks/abacus-beta15-libri-20261216/admin-v100-r1-rehearsal/modules
+module load abacus/3.11.0-beta15-auto
+command -v abacus
+printf '%s\n' "$ABACUS_ROOT"
+```
+
 ## Usage
 
 After the administrator switch, load the same module in a fresh Slurm job and launch abacus with the site mpirun.
@@ -29,6 +46,11 @@ Use a job changeover window. Check the handoff manifest SHA-256 first. Retain th
 cd /org/org-open-sai/proj-sai-hpc-software/tasks/abacus-beta15-libri-20261216/admin-v100-r1
 sha256sum -c SHA256SUMS
 bash install.sh --check
+```
+
+Only after the administrator has accepted the review findings, run the switch and verify the installed files.
+
+```bash
 bash install.sh --install
 bash install.sh --verify
 ```

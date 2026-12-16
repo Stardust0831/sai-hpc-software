@@ -2,6 +2,23 @@
 
 保留 `abacus/3.11.0-beta15-auto`。4V100、16V100 和 8V100V0 使用带 LibRI GPU 的新构建，DSPRHBM 保持旧 CPU 目录和依赖。保留旧构建以便回退。A100 未列入此次验收。
 
+## 需管理员审查
+
+自动发布仍被阻塞。4V100 的 CPU HSE 算例在作业 3695854 和 3695894 中，SCF 各步用时之和的中位数均为 0.89 秒，系统 `abacus/v3.9.0.26-sm70-auto` 分别为 0.55 和 0.56 秒，两轮比值均超过 1.10。旧 beta15 在 3672222 也测得 0.89 秒对 0.55 秒。与上一版 beta15 的直接比较采用不同基准，无法解除这项阻塞。
+
+请先审阅验收报告、原始测量和私有安装结果，再决定是否手动切换。包内的 `verified` 表示 SIF 科学验收和原生导出通过。`--check` 成功表示安装前置条件满足。两者均不代表发布已获批准。
+
+## 私有试用
+
+在有项目目录权限的新作业内，从私有模块目录加载原名。运行前核对路径。V100 应指向演练目录，DSPRHBM 保留原 CPU 目录。
+
+```bash
+module use /org/org-open-sai/proj-sai-hpc-software/tasks/abacus-beta15-libri-20261216/admin-v100-r1-rehearsal/modules
+module load abacus/3.11.0-beta15-auto
+command -v abacus
+printf '%s\n' "$ABACUS_ROOT"
+```
+
 ## 使用
 
 管理员切换后，在新 Slurm 作业内加载原模块，用集群的 mpirun 启动 abacus。
@@ -29,6 +46,11 @@ device_exx gpu
 cd /org/org-open-sai/proj-sai-hpc-software/tasks/abacus-beta15-libri-20261216/admin-v100-r1
 sha256sum -c SHA256SUMS
 bash install.sh --check
+```
+
+仅在管理员审阅并批准后执行切换，随后核验已安装的文件。
+
+```bash
 bash install.sh --install
 bash install.sh --verify
 ```
