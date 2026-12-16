@@ -14,7 +14,7 @@ export CUSOLVERMP_LOG_LEVEL=5 CUSOLVERMP_LOG_MASK=31
 # in abacus.log. No per-rank /tmp files, source extraction, or host executable.
 unset NCCL_DEBUG_FILE CUSOLVERMP_LOG_FILE
 nvidia-smi -L
-for feature in cusolvermp nccl; do
+for feature in cusolvermp nccl libri-cpu libri-gpu; do
   case_dir="$task/cases/$feature"
   result_dir="$task/results/$feature"
   mkdir -p "$case_dir" "$result_dir/ranks"

@@ -37,7 +37,7 @@ case "$target" in
   *) exit 2;;
 esac
 if [[ "$target" != dsprhbm ]]; then
-  opts+=(-DENABLE_CUSOLVERMP=ON -DENABLE_CUBLASMP=ON
+  opts+=(-DENABLE_LIBRI_GPU=ON -DENABLE_CUSOLVERMP=ON -DENABLE_CUBLASMP=ON
          -DENABLE_NCCL_PARALLEL_DEVICE=ON)
 fi
 if [[ -n "$abacus_libxc_root" && "${LIBXC_ROOT:-}" != "$abacus_libxc_root" ]]; then
@@ -117,6 +117,12 @@ done
 if [[ "$target" != dsprhbm ]]; then
   fixtures="$INSTALL_PREFIX/share/sai/gpu-cases"
   mkdir -p "$fixtures/cusolvermp/PP_ORB" "$fixtures/nccl/PP_ORB"
+  for backend in cpu gpu; do
+    cp -a "$benchmarks/hse" "$fixtures/libri-$backend"
+    input="$fixtures/libri-$backend/INPUT"
+    sed -i -E '/^[[:space:]]*(ks_solver|device|device_exx)[[:space:]]/d' "$input"
+    printf '\nks_solver cusolvermp\ndevice gpu\ndevice_exx %s\n' "$backend" >> "$input"
+  done
   # Upstream removed this directory while consolidating GPU tests. Keep the
   # reviewed two-Si cuSOLVERMp regression independent of upstream test layout.
   python3 - "$fixtures/cusolvermp" <<'PY'

@@ -42,7 +42,29 @@ abacus_json_options=(-DENABLE_RAPIDJSON=ON "-DRapidJSON_DIR=$deps/rapidjson/lib/
 else
   echo "unsupported JSON backend: $json_backend" >&2; exit 1
 fi
-for item in LibRI-b0eff7a LibComm-master libnpy-1.0.1; do
+libri=LibRI-b0eff7a
+ddla_options=()
+ddla_rpath=
+ddla_licenses=()
+if [[ "$target" != dsprhbm ]]; then
+  libri=LibRI-589f6f8c6df3916575a1ba41e840de919d40d345
+  ddla=LibDDLA-0a65e570d3d3bc70e4d53a7e992b2de60abc884c
+  ddla_arch=70
+  if [[ "$target" == a100 ]]; then ddla_arch=80; fi
+  cmake -S "/workspace/dependencies/$ddla" -B /workspace/dependency-build/ddla \
+    -DCMAKE_INSTALL_PREFIX="$deps/ddla" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release \
+    -DDDLA_USE_CUDA=ON -DDDLA_USE_CCL=ON -DBUILD_TESTS=OFF \
+    "-DCMAKE_CUDA_ARCHITECTURES=$ddla_arch" "-DCUDAToolkit_ROOT=${CUDA_HOME:?}" \
+    "-DDDLA_CPU_BLAS_LIBRARY=${OPENBLAS_ROOT:?}/lib/libopenblas.so" \
+    "-DDDLA_LAPACK_LIBRARY=$OPENBLAS_ROOT/lib/libopenblas.so"
+  cmake --build /workspace/dependency-build/ddla --parallel "$BUILD_JOBS"
+  cmake --install /workspace/dependency-build/ddla
+  test -s "$deps/ddla/lib/libddla.so"
+  ddla_options=("-DLibDDLA_DIR=$deps/ddla/lib/cmake/LibDDLA")
+  ddla_rpath=';$ORIGIN/../dependencies/ddla/lib'
+  ddla_licenses=("$ddla")
+fi
+for item in "$libri" LibComm-master libnpy-1.0.1; do
   mkdir -p "$deps/$item"
   cp -a "/workspace/dependencies/$item/include" "$deps/$item/"
 done
@@ -54,7 +76,7 @@ else
   grep -q '_GLIBCXX_USE_CXX11_ABI=1' "$deps/libtorch/share/cmake/Torch/TorchConfig.cmake"
   abacus_ml_options=("-DTorch_DIR=$deps/libtorch/share/cmake/Torch")
 fi
-for package in cereal-master rapidjson-master json-3.12.0 LibRI-b0eff7a LibComm-master libnpy-1.0.1 NEP_CPU-1.5.1 libtorch; do
+for package in cereal-master rapidjson-master json-3.12.0 "$libri" "${ddla_licenses[@]}" LibComm-master libnpy-1.0.1 NEP_CPU-1.5.1 libtorch; do
   mkdir -p "$INSTALL_PREFIX/share/licenses/$package"
   for license in /workspace/dependencies/"$package"/{LICENSE*,COPYING*,NOTICE*}; do
     if [[ -f "$license" ]]; then cp "$license" "$INSTALL_PREFIX/share/licenses/$package/"; fi
@@ -79,13 +101,13 @@ abacus_dependency_options=(
   -DENABLE_LCAO=ON -DENABLE_LIBRI=ON -DENABLE_MLALGO=ON
   "${abacus_json_options[@]}"
   "-DELPA_DIR=${ELPA_ROOT:?system ELPA module required}"
-  "-DLIBRI_DIR=$deps/LibRI-b0eff7a" "-DLIBCOMM_DIR=$deps/LibComm-master"
+  "-DLIBRI_DIR=$deps/$libri" "${ddla_options[@]}" "-DLIBCOMM_DIR=$deps/LibComm-master"
   "-Dcereal_DIR=$deps/cereal/lib/cmake/cereal"
   "${abacus_ml_options[@]}"
   "-Dlibnpy_INCLUDE_DIR=$deps/libnpy-1.0.1/include" "${abacus_nep_options[@]}"
-  '-DCMAKE_INSTALL_RPATH=$ORIGIN/../dependencies/libtorch/lib;$ORIGIN/../dependencies/nep/lib'
+  '-DCMAKE_INSTALL_RPATH=$ORIGIN/../dependencies/libtorch/lib;$ORIGIN/../dependencies/nep/lib'"${ddla_rpath}"
   -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON
   -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_UPDATES_DISCONNECTED=ON)
 if [[ "$full_profile" == 1 ]]; then
-  abacus_dependency_options+=("-DCMAKE_INSTALL_RPATH=\$ORIGIN/../lib;\$ORIGIN/../dependencies/nep/lib;$full_deps/lib;$MPI_HOME/lib;$ml_root/lib")
+  abacus_dependency_options+=("-DCMAKE_INSTALL_RPATH=\$ORIGIN/../lib;\$ORIGIN/../dependencies/nep/lib;$full_deps/lib;$MPI_HOME/lib;$ml_root/lib${ddla_rpath}")
 fi

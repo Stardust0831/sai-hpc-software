@@ -89,13 +89,14 @@ def check_features(info, cache, dependencies, target, prefix, lock, deployment=N
         isa = 'avx512' if target in ('dsprhbm', '4v100-avx512') else 'avx2'
         expected_libraries['libmpi.so'] = f'/opt/devtools/openmpi/openmpi-5.0.10-nvhpc263-gnu-cuda12-{isa}/lib/'
     if gpu:
+        expected_libraries["libddla.so"] = str(prefix / "dependencies/ddla/lib") + "/"
         expected_libraries.update({"libcusolverMp.so": "/opt/devtools/nvidia/mp_libs/lib/",
                                    "libcublasmp.so": "/opt/devtools/nvidia/mp_libs/lib/",
                                    "libnccl.so": "/opt/devtools/nvidia/nccl_"})
     for library, directory in expected_libraries.items():
         if not re.search(rf"{re.escape(library)}\S*\s+=>\s+{re.escape(directory)}", dependencies):
             missing.append(f"{library} must resolve from {directory}")
-    for label, minimum in (("LibRI Support", (2, 1, 1)), ("LibTorch Support", (2, 1, 2))):
+    for label, minimum in (("LibRI Support", (3, 0, 0) if gpu else (2, 1, 1)), ("LibTorch Support", (2, 1, 2))):
         match = re.search(rf"^{label}:.*\(v(\d+)\.(\d+)\.(\d+)", info, re.MULTILINE)
         if not match or tuple(map(int, match.groups())) < minimum:
             missing.append(f"{label} version is older than {minimum}")

@@ -93,6 +93,9 @@ class GpuFeatureTests(unittest.TestCase):
                     f"node{rank}\t{rank}\t16v100-avx2\t{self.artifact}\t0\t/opt/mpi-avx2\n")
             case = self.task() / "cases" / feature / "OUT.autotest"
             case.mkdir(parents=True)
+            if feature.startswith("libri-"):
+                (case / "INPUT").write_text("device gpu\nbasis_type lcao\ndft_functional hse\n"
+                                            f"device_exx {feature.removeprefix('libri-')}\n")
             (case / "running_scf.log").write_text(
                 f"#SCF IS CONVERGED#\n!FINAL_ETOT_IS {energy}\n")
             (result / "abacus.log").write_text(
@@ -133,6 +136,7 @@ class GpuFeatureTests(unittest.TestCase):
         self.assertTrue(proof["nccl_collective"])
         self.assertEqual(proof["nccl_collectives"], ["AllGather"])
         self.assertTrue(proof["cusolvermp_eigensolve"])
+        self.assertEqual(proof["libri_hse_delta_ev"], 0.0)
         self.assertEqual(proof["artifact_sha256"], checksum(self.artifact))
         self.assertEqual(proof["controller_sha256"], checksum(self.control / "gpu_feature_controller.py"))
         self.assertEqual(proof["runtime_sha256"], checksum(self.control / "gpu_feature_runtime.sh"))
@@ -165,6 +169,14 @@ class GpuFeatureTests(unittest.TestCase):
         path.write_text(json.dumps(request))
         self.assertNotEqual(self.submit(check=False).returncode, 0)
         self.assertFalse(self.task().exists())
+
+    def test_rejects_silent_cpu_fallback_for_libri_gpu(self):
+        self.submit()
+        self.evidence()
+        echoed = self.task() / "cases/libri-gpu/OUT.autotest/INPUT"
+        echoed.write_text(echoed.read_text().replace("device_exx gpu", "device_exx cpu"))
+        with self.assertRaisesRegex(ValueError, "device_exx"):
+            gpu.verify_evidence(self.task(), self.request())
 
     def test_raw_gpu_evidence_cannot_relabel_the_delivery_channel(self):
         self.submit()
