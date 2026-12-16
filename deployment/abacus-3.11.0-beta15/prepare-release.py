@@ -22,7 +22,7 @@ XC = {'4V100': 'abacus-b15-xc721-r1-4v100-xc-after-3671746',
 
 EXPORT_ROOT = 'tasks/abacus-beta15-libxc721-20261215/native'
 if deployment.LIBRI_GPU:
-    RUNS = {part: 'abacus-b15-ri-7dd702c0cc-' + part.lower() for part in deployment.PARTITIONS}
+    RUNS = {part: 'abacus-b15-ri-7883c6ee4c-' + part.lower() for part in deployment.PARTITIONS}
     XC = {part: run + '-xc' for part, run in RUNS.items()}
     EXPORT_ROOT = 'tasks/abacus-beta15-libri-20261216/native'
 

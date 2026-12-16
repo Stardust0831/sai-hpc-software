@@ -26,7 +26,7 @@ TRACK = 'release'
 BUILD_ID = VERSION + '-ge592db8e9651-r0c1edb01046c'
 PARTITIONS = ('4V100', '16V100', '8V100V0', 'DSPRHBM')
 RI_MODULE = MODULE.with_name('3.11.0-beta15-libri-gpu-auto')
-RI_RECIPE = 'e7e5905caa4d9c06e883064050e3ac014b1fbef6cc3f9eea68ccfdb8b43bead6'
+RI_RECIPE = 'd8d7fe11ff7beffa008633788975844168d655cb9b6e4d03c3181db1e45f0bbb'
 LIBRI_GPU = (PACKAGE / RI_MODULE.name).is_file()
 if LIBRI_GPU:
     if (PACKAGE / MODULE.name).exists() or (PACKAGE / RI_MODULE.name).is_symlink():

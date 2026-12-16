@@ -19,7 +19,7 @@ if {[module-info mode load]} {
     set partition $env(SAI_ABACUS_NATIVE_PARTITION)
 } else {return}
 if {$partition ni {4V100 16V100 8V100V0}} {error "Unsupported ABACUS partition: $partition"}
-set prefix /opt/apps/abacus/abacus-release-v3.11.0-beta15-ge592db8e9651-re7e5905caa4d-d024c69bee0af/$partition
+set prefix /opt/apps/abacus/abacus-release-v3.11.0-beta15-ge592db8e9651-rd8d7fe11ff7b-d024c69bee0af/$partition
 if {[info exists env(SAI_ABACUS_NATIVE_PARTITION)] && $env(SAI_ABACUS_NATIVE_PARTITION) ne $partition} {error "Another native partition is loaded"}
 if {[info exists env(SAI_ABACUS_PREFIX)] && $env(SAI_ABACUS_PREFIX) ne $prefix} {error "Another native build is loaded"}
 if {[module-info mode remove] && ![info exists env(SAI_ABACUS_PREFIX)]} {error "Missing loaded ABACUS prefix"}
