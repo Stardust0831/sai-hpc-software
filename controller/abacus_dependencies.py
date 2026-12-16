@@ -251,10 +251,25 @@ def unpack(source, destination, lock):
     (destination / "dependency-lock.json").write_text(json.dumps(lock, sort_keys=True) + "\n")
 
 
+def repair_libri_version(source):
+    """The beta15 CMake truth test discards the two zero fields in 3.0.0."""
+    path = source / 'cmake/CollectBuildInfoVars.cmake'
+    if not path.is_file():
+        return
+    old = 'if(LIBRI_MAJOR\n       AND LIBRI_MINOR\n       AND LIBRI_PATCH)'
+    new = ('if(LIBRI_MAJOR MATCHES "^[0-9]+$"\n'
+           '       AND LIBRI_MINOR MATCHES "^[0-9]+$"\n'
+           '       AND LIBRI_PATCH MATCHES "^[0-9]+$")')
+    content = path.read_text()
+    if old in content:
+        path.write_text(content.replace(old, new, 1))
+        print('ABACUS: preserve zero-valued LibRI version components in --info')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=("unpack", "json-backend", "hse-case-source", "stage-pw-cases",
-                                              "runtime-roots", "repair-dftd4-cmake"))
+                                              "runtime-roots", "repair-dftd4-cmake", "repair-libri-version"))
     parser.add_argument("--cmake", default="/workspace/source/CMakeLists.txt")
     parser.add_argument("--source", default="/input/abacus-dependencies")
     parser.add_argument("--destination", default="/workspace/dependencies")
@@ -264,6 +279,8 @@ def main():
         if not source.is_absolute() or not source.is_relative_to('/workspace'):
             raise ValueError('DFT-D4 repair must stay inside the build overlay')
         repair_dftd4_cmake(source)
+    elif args.operation == 'repair-libri-version':
+        repair_libri_version(Path('/workspace/source'))
     elif args.operation == 'json-backend':
         print(json_backend(Path(args.cmake).read_text()))
     elif args.operation == 'hse-case-source':

@@ -276,6 +276,18 @@ class ParityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(cache=cache.replace("USE_CUDA:BOOL=OFF", "USE_CUDA:BOOL=ON"), target="dsprhbm", ldd=ldd)
 
+    def test_zero_minor_and_patch_numbers_are_valid_in_libri_build_info(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            path = source / 'cmake/CollectBuildInfoVars.cmake'
+            path.parent.mkdir()
+            path.write_text('if(LIBRI_MAJOR\n       AND LIBRI_MINOR\n       AND LIBRI_PATCH)\nendif()\n')
+            deps.repair_libri_version(source)
+            patched = path.read_text()
+            self.assertEqual(patched.count('MATCHES "^[0-9]+$"'), 3)
+            deps.repair_libri_version(source)
+            self.assertEqual(path.read_text(), patched)
+
     def test_gpu_ri_requires_the_packaged_ddla_and_compatible_headers(self):
         with self.assertRaisesRegex(ValueError, "libddla.so"):
             self.check(ldd=self.ldd.replace("dependencies/ddla/lib", "external/lib"))

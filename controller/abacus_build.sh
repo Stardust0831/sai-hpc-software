@@ -62,6 +62,7 @@ opts+=("${abacus_dependency_options[@]}")
 # translation unit; newer upstream sources include these headers. Keep the
 # source SHA unchanged while applying the minimal compatibility fix in-recipe.
 if [[ "$target" != dsprhbm ]]; then
+  python3 /control/abacus_dependencies.py repair-libri-version
   sed -i '/#include "source_base\/module_device\/device_check.h"/a #include "source_base/global_variable.h"\n#include "source_base/global_function.h"' \
     /workspace/source/source/source_hsolver/kernels/cuda/diag_cusolvermp.cu
 fi
