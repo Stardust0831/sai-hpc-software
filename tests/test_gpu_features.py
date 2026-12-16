@@ -94,7 +94,7 @@ class GpuFeatureTests(unittest.TestCase):
             case = self.task() / "cases" / feature / "OUT.autotest"
             case.mkdir(parents=True)
             if feature.startswith("libri-"):
-                (case / "INPUT").write_text("device gpu\nbasis_type lcao\ndft_functional hse\n"
+                (case / "INPUT.info").write_text("device gpu\nbasis_type lcao\ndft_functional hse\n"
                                             f"device_exx {feature.removeprefix('libri-')}\n")
             (case / "running_scf.log").write_text(
                 f"#SCF IS CONVERGED#\n!FINAL_ETOT_IS {energy}\n")
@@ -173,7 +173,7 @@ class GpuFeatureTests(unittest.TestCase):
     def test_rejects_silent_cpu_fallback_for_libri_gpu(self):
         self.submit()
         self.evidence()
-        echoed = self.task() / "cases/libri-gpu/OUT.autotest/INPUT"
+        echoed = self.task() / "cases/libri-gpu/OUT.autotest/INPUT.info"
         echoed.write_text(echoed.read_text().replace("device_exx gpu", "device_exx cpu"))
         with self.assertRaisesRegex(ValueError, "device_exx"):
             gpu.verify_evidence(self.task(), self.request())

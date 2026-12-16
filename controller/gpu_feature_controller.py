@@ -200,7 +200,7 @@ def verify_evidence(task, request):
         log = read_evidence(result / "abacus.log")
         if feature.startswith("libri-"):
             backend = feature.removeprefix("libri-")
-            echoed = read_evidence(case / "OUT.autotest/INPUT")
+            echoed = read_evidence(case / "OUT.autotest/INPUT.info")
             for key, value in (("device", "gpu"), ("device_exx", backend),
                                ("basis_type", "lcao"), ("dft_functional", "hse")):
                 if re.findall(rf"^\s*{key}\s+(\S+)", echoed, re.M | re.I) != [value]:
