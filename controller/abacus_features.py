@@ -248,6 +248,8 @@ def make_entry(identity, environment, loaded_modules, ldd, lock=None):
         entry['runtime']['prepend']['LD_LIBRARY_PATH'] = [roots['MPI_HOME'] + '/lib',
             prefix + '/lib', prefix + '/lib64', prefix + '/dependencies/nep/lib', prefix + '/dependencies/full/lib',
             external_ml[0] + '/lib']
+    if identity["target"] != "dsprhbm":
+        entry["runtime"]["prepend"]["LD_LIBRARY_PATH"].insert(1, prefix + "/dependencies/ddla/lib")
     return validate_native_entry(entry)
 
 

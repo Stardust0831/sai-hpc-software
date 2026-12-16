@@ -79,6 +79,9 @@ test -x "$INSTALL_PREFIX/bin/abacus"
 # clean LD_LIBRARY_PATH.  Without this temporary path the build is complete,
 # but the post-install probe falsely reports a missing library.
 abacus_probe_ld="$INSTALL_PREFIX/lib:$INSTALL_PREFIX/lib64:$INSTALL_PREFIX/dependencies/full/lib:$INSTALL_PREFIX/dependencies/nep/lib:$INSTALL_PREFIX/dependencies/libtorch/lib:${LD_LIBRARY_PATH:-}"
+if [[ "$target" != dsprhbm ]]; then
+  abacus_probe_ld="$INSTALL_PREFIX/dependencies/ddla/lib:$abacus_probe_ld"
+fi
 LD_LIBRARY_PATH="$abacus_probe_ld" "$INSTALL_PREFIX/bin/abacus" --info
 
 # Keep a small scientific case inside the single SIF for end-to-end MPI
