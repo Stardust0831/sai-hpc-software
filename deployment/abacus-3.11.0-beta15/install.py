@@ -8,6 +8,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -24,6 +25,15 @@ VERSION = 'v3.11.0-beta15'
 TRACK = 'release'
 BUILD_ID = VERSION + '-ge592db8e9651-r0c1edb01046c'
 PARTITIONS = ('4V100', '16V100', '8V100V0', 'DSPRHBM')
+RI_MODULE = MODULE.with_name('3.11.0-beta15-libri-gpu-auto')
+RI_RECIPE = 'e7e5905caa4d9c06e883064050e3ac014b1fbef6cc3f9eea68ccfdb8b43bead6'
+LIBRI_GPU = (PACKAGE / RI_MODULE.name).is_file()
+if LIBRI_GPU:
+    if (PACKAGE / MODULE.name).exists() or (PACKAGE / RI_MODULE.name).is_symlink():
+        raise ValueError('ambiguous beta15 package')
+    BUILD_ID = VERSION + '-ge592db8e9651-r' + RI_RECIPE[:12] + '-d024c69bee0af'
+    MODULE = RI_MODULE
+    PARTITIONS = ('4V100', '16V100', '8V100V0')
 
 
 def require(condition, message):
@@ -200,6 +210,10 @@ def load_release():
         require(len(delivery['installations']) == 1, 'expected one ABACUS installation')
         spec = delivery['installations'][0]
         identity = spec['identity']
+        if LIBRI_GPU:
+            require(identity.get('recipe_sha256') == RI_RECIPE and
+                    identity.get('deployment') == 'abacus-beta15-libxc721',
+                    'wrong LibRI GPU deployment')
         require(identity['software'] == 'abacus' and identity['track'] == TRACK and
                 identity['source_version'] == VERSION and identity['source_sha'] == SOURCE and
                 identity['build_id'] == BUILD_ID and
@@ -228,6 +242,8 @@ def verify_xc(evidence, identity, image_sha256):
     require(evidence.get('verified') is True and evidence['identity'] == identity and
             evidence['image_sha256'] == image_sha256, 'wrong GPU XC evidence')
     require(set(evidence['cases']) == {'pbe', 'lda', 'hse'}, 'incomplete GPU XC cases')
+    if LIBRI_GPU:
+        verify_ri(evidence.get('libri_gpu', {}))
     for case in evidence['cases'].values():
         require(all(0 <= case[key] <= limit for key, limit in
                     [('energy_error_ev', 1e-5), ('force_error_ev_angstrom', 1e-5),
@@ -241,6 +257,28 @@ def verify_xc(evidence, identity, image_sha256):
             require((calls > 0) if device == 'gpu' else
                     (calls == 0 and sum(row['host_calls'] for row in audit) > 0),
                     'missing actual host/device XC calls')
+
+
+def verify_ri(case):
+    require(all(0 <= case.get(key, -1) <= limit for key, limit in
+                [('energy_error_ev', 1e-6), ('force_error_ev_angstrom', 1e-5),
+                 ('stress_error_kbar', 1e-4)]), 'missing or invalid GPU RI results')
+    pair = case['results']
+    for backend in ('cpu', 'gpu'):
+        row = pair[backend]
+        kernels = row['ddla_kernels']
+        require(re.fullmatch('[a-f0-9]{64}', row['trace_sha256']) and
+                bool(kernels) == (backend == 'gpu') and
+                all(re.search(r'\bgemm_template_vbatched_(?:nn|nt|tn|tt)_kernel\b', name)
+                    and type(count) is int and count > 0 for name, count in kernels.items()),
+                'missing or invalid LibDDLA kernel proof')
+    require(abs(pair['cpu']['energy_ev'] - pair['gpu']['energy_ev']) == case['energy_error_ev'],
+            'inconsistent LibRI energy comparison')
+    for key, error_key in (('forces_ev_angstrom', 'force_error_ev_angstrom'),
+                           ('stress_kbar', 'stress_error_kbar')):
+        a, b = pair['cpu'][key], pair['gpu'][key]
+        require(len(a) == len(b) == 9 and all(map(math.isfinite, a + b)) and
+                max(abs(x - y) for x, y in zip(a, b)) == case[error_key], 'inconsistent LibRI ' + key)
 
 
 def preflight(release, project, physical_root=Path('/'), *, installed=False):
@@ -270,6 +308,9 @@ def preflight(release, project, physical_root=Path('/'), *, installed=False):
                     publication['sha256'], 'SIF changed')
         for spec in delivery['installations']:
             expected = {row['path']: row for row in plan[spec['prefix']]['files']}
+            if LIBRI_GPU:
+                require(any(name.startswith('dependencies/ddla/lib/libddla.so') for name in expected),
+                        'missing private LibDDLA library')
             target = physical_root / Path(spec['prefix']).relative_to('/')
             plain(target)
             if installed:

@@ -36,6 +36,8 @@ def main():
             return sha
 
         names = ['pw', 'hse', 'deepks'] + ([] if delivery['partition'] == 'DSPRHBM' else ['cusolvermp', 'nccl'])
+        if deployment.LIBRI_GPU:
+            names += ['libri-cpu', 'libri-gpu']
         for name in names:
             benchmark = name in ('pw', 'hse', 'deepks')
             proof = record['benchmark_' + name if benchmark else 'gpu_features']

@@ -16,7 +16,8 @@ evaluation; `not_in_observed_baseline` is an observation, never a permanent waiv
 | Capability | Default 3.9.0.26 | Develop beta6 | New recipe requirement |
 | --- | --- | --- | --- |
 | MPI, OpenMP, LCAO, LibXC, FFTW, ELPA | yes | yes | all targets |
-| Cereal, LibRI 2.1.1, LibComm | yes | no | all targets |
+| Cereal, LibRI, LibComm | yes | no | all targets |
+| LibRI GPU and private CUDA LibDDLA | no | no | GPU targets |
 | LibTorch 2.1.2, libnpy 1.0.1, NEP, RapidJSON | yes | no | all targets |
 | CUDA-aware MPI, cuSOLVERMp | yes | yes | GPU targets |
 | New Mp libraries and NCCL-backed collectives | old SDK Mp library | new Mp libraries linked | GPU targets, plus actual feature cases |
@@ -156,10 +157,34 @@ replace an installed beta9 version with an unvalidated candidate.
 `controller/abacus_dependency_lock.json` records exact archive SHA-256 values and
 the observed module baseline. The builder reuses the site's existing
 `/opt/apps/abacus/abacus-develop-3.9.0.26_nvhpc263gnu/toolchain/build` archive directory,
-read-only at `/input/abacus-dependencies`, for six dependencies. LibRI uses the
+read-only at `/input/abacus-dependencies`, for six dependencies. The CPU build uses the
 `b0eff7a` archive and SHA-256 specified by ABACUS commit `42f8ad905d56` itself.
 The old site archive and this archive both report version 2.1.1, but only the
 latter contains the required BSE `RI/physics/LR.h` interface.
+
+Development, prerelease and release GPU builds require `ENABLE_LIBRI_GPU=ON`.
+They use LibRI tag `v0.3.0.0` (header version 3.0.0, commit `589f6f8c`) and
+build LibDDLA `v0.0.7` (`0a65e570`) with CUDA and NCCL under the candidate's
+`dependencies/ddla`. The feature check requires the private DSO and the GPU
+build option. An incompatible upstream revision fails qualification.
+
+For an LCAO hybrid calculation, add the following to the existing INPUT.
+
+```text
+basis_type lcao
+device gpu
+device_exx gpu
+```
+
+The upstream `device_exx` default remains `cpu`. The separate `device_xc`
+setting selects Libxc. Only the explicitly selected beta15 deployment opts
+into CUDA Libxc 7.2.1. Regular builds keep the existing Libxc selection.
+
+The two-node GPU feature job runs the same water HSE fixture twice, changing
+only `device_exx`. Both results must converge within 1e-5 eV of the upstream
+reference and agree to 1e-6 eV. The separate beta15 deployment qualification
+also checks force and stress errors and traces LibDDLA variable-batch matrix
+multiplication kernels with Nsight Systems.
 
 Before Slurm submission, the Actions runner downloads and verifies only locked
 updates with `abacus_dependencies.cache_archives()` and the existing upload path.

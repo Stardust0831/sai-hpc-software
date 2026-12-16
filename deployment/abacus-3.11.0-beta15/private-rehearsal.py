@@ -86,7 +86,7 @@ source /etc/profile.d/lmod.sh
 module purge
 module use /opt/modules/modulefiles/devtools /opt/modules/modulefiles/apps
 module use ''' + shlex.quote(str(ROOT / 'modules')) + '''
-module load abacus/3.11.0-beta15-auto
+module load abacus/''' + shlex.quote(deployment.MODULE.name) + '''
 set -u
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export SLURM_EXPORT_ENV=ALL
@@ -97,7 +97,7 @@ export TMPDIR=''' + shlex.quote(str(output / 'tmp')) + '''
 mkdir -p "$TMPDIR"
 module -t list > ''' + shlex.quote(str(output / 'modules.txt')) + ''' 2>&1
 python3 -B ''' + shlex.quote(str(Path(__file__))) + ' run ' + shlex.quote(partition) + '''
-module unload abacus/3.11.0-beta15-auto
+module unload abacus/''' + shlex.quote(deployment.MODULE.name) + '''
 [[ -z "${SAI_ABACUS_PREFIX:-}" && -z "${SAI_ABACUS_NATIVE_PARTITION:-}" && -z "${ABACUS_ROOT:-}" ]]
 printf 'PASS\\n' > ''' + shlex.quote(str(output / 'module-unloaded.txt')) + '\n')
         command = ['sbatch', '--parsable', '--account=proj-sai-hpc-software', '--partition=' + partition,
@@ -147,7 +147,10 @@ def run(partition):
     deployment.require(expected_module in os.environ.get('LOADEDMODULES', '').split(':'),
                        'selected Libxc module is not loaded')
     deployment.require(re.search(r'libxc\.so\S*\s+=>\s+' + re.escape(libxc), loader), 'wrong public Libxc')
-    for lib, relative in [('libtorch_cpu.so', 'dependencies/libtorch/lib/'), ('libnep_cpu.so', 'dependencies/nep/lib/')]:
+    libraries = [('libtorch_cpu.so', 'dependencies/libtorch/lib/'), ('libnep_cpu.so', 'dependencies/nep/lib/')]
+    if deployment.LIBRI_GPU:
+        libraries.append(('libddla.so', 'dependencies/ddla/lib/'))
+    for lib, relative in libraries:
         deployment.require(re.search(re.escape(lib) + r'\S*\s+=>\s+' + re.escape(str(prefix) + '/' + relative), loader),
                            'private native library was not loaded: ' + lib)
     info = subprocess.check_output([str(binary), '--info'], text=True, stderr=subprocess.STDOUT)
@@ -171,6 +174,9 @@ def run(partition):
                            'native energy differs: ' + name)
         values[name] = dict(energy_ev=energy, error_ev=error, running_sha256=deployment.digest(logs[0]),
                             stdout_sha256=deployment.digest(folder / 'native.log'))
+    if deployment.LIBRI_GPU:
+        deployment.require(abs(values['libri-cpu']['energy_ev'] - values['libri-gpu']['energy_ev']) <= 1e-6,
+                           'native LibRI CPU/GPU HSE energy mismatch')
     write(output / 'result.json', dict(verified=True, partition=partition, cases=values,
           job=os.environ['SLURM_JOB_ID'], image_sha256=delivery['image_sha256'],
           binary_sha256=deployment.digest(binary), libxc_root=libxc,

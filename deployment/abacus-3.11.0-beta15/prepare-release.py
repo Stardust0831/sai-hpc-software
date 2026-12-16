@@ -20,6 +20,11 @@ XC = {'4V100': 'abacus-b15-xc721-r1-4v100-xc-after-3671746',
       '8V100V0': 'abacus-b15-xc721-r1-8v100v0-xc-after-3671756',
       '16V100': 'abacus-b15-xc721-r1-16v100-xc-after-3671763'}
 
+EXPORT_ROOT = 'tasks/abacus-beta15-libxc721-20261215/native'
+if deployment.LIBRI_GPU:
+    RUNS = {part: 'abacus-b15-ri-7dd702c0cc-' + part.lower() for part in deployment.PARTITIONS}
+    XC = {part: run + '-xc' for part, run in RUNS.items()}
+    EXPORT_ROOT = 'tasks/abacus-beta15-libri-20261216/native'
 
 
 def copy(source, destination, expected):
@@ -61,7 +66,7 @@ def main():
             record[name]['verified'] is True and record[name]['identity'] == identity and
             record[name]['artifact_sha256'] == expected_image for name in names),
             'incomplete scientific acceptance')
-        export_path = origin / 'tasks/abacus-beta15-libxc721-20261215/native' / (partition + '.json')
+        export_path = origin / EXPORT_ROOT / (partition + '.json')
         export = json.loads(export_path.read_text())
         record['native_export'] = export
         record['verified'] = True

@@ -1,5 +1,6 @@
 """Reuse native-install integrity cases for the beta15 SIF delivery path."""
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -15,6 +16,47 @@ PACKAGE = Path(__file__).resolve().parents[1] / 'deployment/abacus-3.11.0-beta15
 SPEC = importlib.util.spec_from_file_location('abacus_beta15_install', PACKAGE / 'install.py')
 deploy = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(deploy)
+
+
+class LibriGPUDeploymentTests(unittest.TestCase):
+    def test_ri_package_is_pinned_and_cannot_replace_the_original_module(self):
+        self.assertFalse(deploy.LIBRI_GPU)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copyfile(PACKAGE / 'install.py', root / 'install.py')
+            module = root / deploy.RI_MODULE.name
+            shutil.copyfile(PACKAGE / 'libri-gpu' / module.name, module)
+            spec = importlib.util.spec_from_file_location('ri_install', root / 'install.py')
+            ri = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(ri)
+            self.assertTrue(ri.LIBRI_GPU)
+            self.assertNotEqual(deploy.BUILD_ID, ri.BUILD_ID)
+            self.assertNotEqual(deploy.MODULE, ri.MODULE)
+            self.assertEqual(set(ri.PARTITIONS), {'4V100', '16V100', '8V100V0'})
+            self.assertIn(ri.BUILD_ID, module.read_text())
+            self.assertIn('dependencies/ddla/lib', module.read_text())
+            self.assertIsNone(ri.omission('dependencies/ddla/lib/libddla.so.0'))
+            shutil.copyfile(PACKAGE / deploy.MODULE.name, root / deploy.MODULE.name)
+            with self.assertRaisesRegex(ValueError, 'ambiguous'):
+                spec.loader.exec_module(ri)
+
+    def test_ri_checks_the_cpu_control_and_kernel_names(self):
+        proof = dict(energy_error_ev=0.0, force_error_ev_angstrom=0.0, stress_error_kbar=0.0,
+                     results={device: dict(energy_ev=-429.0, trace_sha256='a'*64, ddla_kernels={},
+                                           forces_ev_angstrom=[0.0]*9, stress_kbar=[0.0]*9)
+                              for device in ('cpu', 'gpu')})
+        counts = {'void gemm_template_vbatched_nn_kernel<double>()': 1}
+        proof['results']['gpu']['ddla_kernels'] = counts
+        deploy.verify_ri(proof)
+        for backend, changes in [('cpu', dict(ddla_kernels=counts)), ('gpu', dict(ddla_kernels={})),
+                                 ('gpu', dict(ddla_kernels={'cublas': 4})), ('gpu', dict(energy_ev=-425.0)),
+                                 ('gpu', dict(forces_ev_angstrom=[0.0]*8)), ('cpu', dict(stress_kbar=[1.0]*9))]:
+            bad = copy.deepcopy(proof)
+            bad['results'][backend].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                deploy.verify_ri(bad)
+        with self.assertRaises(ValueError):
+            deploy.verify_ri({})
 
 
 class AbacusBeta15DeploymentTests(baseline.AbacusDeploymentTests):
